@@ -80,11 +80,13 @@ FAIR_VALUES = {
 class Trader:
     def run(self, state: TradingState):
         result = {}
+        debug_metrics: dict[str, dict[str, Any]] = {}
 
         for product, order_depth in state.order_depths.items():
             orders: List[Order] = []
             position = state.position.get(product, 0)
             limit = POSITION_LIMITS.get(product, 10)
+            action_tags: list[str] = []
 
             if product in FAIR_VALUES:
                 fair_value = FAIR_VALUES[product]
@@ -97,6 +99,7 @@ class Trader:
 
             best_bid = max(order_depth.buy_orders.keys()) if order_depth.buy_orders else None
             best_ask = min(order_depth.sell_orders.keys()) if order_depth.sell_orders else None
+            mid = ((best_bid + best_ask) / 2) if best_bid is not None and best_ask is not None else fair_value
 
             # Take profitable orders from the book
             if best_ask is not None and best_ask < fair_value:
@@ -104,12 +107,14 @@ class Trader:
                 if buy_capacity > 0:
                     vol = min(buy_capacity, abs(order_depth.sell_orders[best_ask]))
                     orders.append(Order(product, best_ask, vol))
+                    action_tags.append("TAKE_ASK")
 
             if best_bid is not None and best_bid > fair_value:
                 sell_capacity = limit + position
                 if sell_capacity > 0:
                     vol = min(sell_capacity, order_depth.buy_orders[best_bid])
                     orders.append(Order(product, best_bid, -vol))
+                    action_tags.append("TAKE_BID")
 
             # Market make around fair value
             mm_buy_price = int(fair_value) - 1
@@ -119,12 +124,27 @@ class Trader:
 
             if buy_capacity > 0:
                 orders.append(Order(product, mm_buy_price, buy_capacity))
+                action_tags.append("MAKE_BID")
             if sell_capacity > 0:
                 orders.append(Order(product, mm_sell_price, -sell_capacity))
+                action_tags.append("MAKE_ASK")
 
             result[product] = orders
+            debug_metrics[product] = {
+                "fair_value": float(fair_value),
+                "best_bid": best_bid,
+                "best_ask": best_ask,
+                "mid": float(mid) if mid is not None else None,
+                "selected_bid_quote": mm_buy_price,
+                "selected_ask_quote": mm_sell_price,
+                "target_position": 0,
+                "current_position": position,
+                "buy_capacity": buy_capacity,
+                "sell_capacity": sell_capacity,
+                "actions": action_tags,
+            }
 
         conversions = 0
-        trader_data = ""
+        trader_data = json.dumps({"v": 1, "metrics": debug_metrics}, separators=(",", ":"))
         logger.flush(state, result, conversions, trader_data)
         return result, conversions, trader_data

@@ -1,0 +1,5 @@
+- implement a good order book visualization 
+- makwe sure the dashboard visualizer includes markings taker trades, maker trades and own trades 
+- some sort of tracker of high/low prices for each rouund when that becomes relevant
+- detector for insider traders 
+    - 
